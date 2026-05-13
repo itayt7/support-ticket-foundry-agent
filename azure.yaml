@@ -19,7 +19,8 @@ infra:
     path: ./infra
 hooks:
     postdeploy:
+        name: postdeploy
+        kind: sh
         shell: sh
-        continueOnError: true
-        interactive: false
         run: ./scripts/grant-agent-rbac.sh
+        continueOnError: true

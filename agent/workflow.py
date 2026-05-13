@@ -103,7 +103,37 @@ def _should_retry_branch(target: str, decision: ValidatorPolicyDecision) -> bool
     return False
 
 
+class _StaticTokenCredential:
+    """Thin credential wrapper for local dev — reads a pre-obtained bearer token from
+    the AZURE_STATIC_TOKEN env var (or a file path in AZURE_STATIC_TOKEN_FILE).
+    Never used in hosted mode where WorkloadIdentity / ManagedIdentity takes over."""
+
+    def __init__(self, token: str) -> None:
+        import time
+        from azure.core.credentials import AccessToken
+        # Tokens last ~1 h; set expiry 50 min from now so the SDK doesn't
+        # try to refresh before the process completes.
+        self._token = AccessToken(token.strip(), int(time.time()) + 3000)
+
+    def get_token(self, *scopes, **kwargs):  # sync
+        return self._token
+
+    async def get_token(self, *scopes, **kwargs):  # type: ignore[misc]  # async override
+        return self._token
+
+
 def _get_credential():
+    # Local dev override — pass a pre-obtained token via AZURE_STATIC_TOKEN env var
+    # (obtained with: az account get-access-token --resource https://cognitiveservices.azure.com/ --query accessToken -o tsv)
+    static_token = os.getenv("AZURE_STATIC_TOKEN")
+    if not static_token:
+        token_file = os.getenv("AZURE_STATIC_TOKEN_FILE")
+        if token_file and os.path.isfile(token_file):
+            with open(token_file) as f:
+                static_token = f.read().strip()
+    if static_token:
+        return _StaticTokenCredential(static_token)
+
     return DefaultAzureCredential(
         exclude_environment_credential=True,
         exclude_shared_token_cache_credential=True,
